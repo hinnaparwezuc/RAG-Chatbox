@@ -1,3 +1,0 @@
-# Local embedding model. Installed separately because torch is a large download
-# (~1 GB) and CI runs with EMBEDDING_BACKEND=hash instead.
-sentence-transformers==5.1.2
