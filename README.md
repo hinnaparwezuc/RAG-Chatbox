@@ -8,9 +8,8 @@ embeds them locally, and stores them in a vector database. Questions are answere
 from the passages that actually match, with a citation on every claim — and if
 nothing matches, it says so instead of guessing.
 
-**Status: the backend is complete — retrieval, memory, the agent loop and the
-HTTP API. The web interface is in progress.** Today you can index documents and
-talk to them over the API or from the command line. See [Roadmap](#roadmap).
+**Status: complete.** Index your documents, then chat with them in the browser —
+answers stream in with a citation on every claim, and each thread is remembered.
 
 ---
 
@@ -81,7 +80,30 @@ uvicorn app.main:app --reload
 ```
 
 It serves on `http://127.0.0.1:8000`, with interactive API docs at `/docs`.
-Ask a question and watch the answer stream back:
+
+### The web interface
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Threads and documents on the left, the
+conversation in the middle, and the passages behind each answer on the right —
+click any citation number in the text to highlight the passage it came from.
+
+For a single-process deployment, build the frontend instead and let the API
+serve it. `uvicorn` picks up `frontend/dist` automatically if it exists, so
+everything runs on port 8000:
+
+```bash
+cd frontend && npm run build
+```
+
+### Driving it from the command line
 
 ```bash
 curl -N -X POST http://127.0.0.1:8000/api/chat/stream \
@@ -180,6 +202,9 @@ question ──▶ embeddings ────────────────�
 | `app/rag.py` | The agent loop: rewrite, retrieve, stream, persist |
 | `app/main.py` | FastAPI app, chat served as Server-Sent Events |
 | `app/deps.py` | Wiring, overridable in tests |
+| `frontend/src/useChat.ts` | Conversation state and the streaming turn |
+| `frontend/src/format.tsx` | Markdown subset rendered to React, never raw HTML |
+| `frontend/src/components/` | Threads, transcript, evidence rail, composer |
 | `scripts/ingest.py` | Indexing CLI |
 | `scripts/search.py` | Retrieval-only CLI, for checking relevance |
 
@@ -258,7 +283,7 @@ CI runs all of this on every push.
 - [x] SQLite conversation memory
 - [x] Agent loop — follow-up rewriting, citation prompting, streaming
 - [x] HTTP API with Server-Sent Events
-- [ ] Web chat interface
+- [x] Web chat interface
 
 The piece that ties memory to retrieval is follow-up rewriting. "What about the
 second one?" is a useless embedding query on its own; it gets rewritten into a
