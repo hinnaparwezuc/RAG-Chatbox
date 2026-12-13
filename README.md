@@ -8,9 +8,9 @@ embeds them locally, and stores them in a vector database. Questions are answere
 from the passages that actually match, with a citation on every claim — and if
 nothing matches, it says so instead of guessing.
 
-**Status: the retrieval and memory layers are built and tested. The chat
-interface is in progress.** Today you can index documents and query them from the
-command line. See [Roadmap](#roadmap).
+**Status: the backend is complete — retrieval, memory, the agent loop and the
+HTTP API. The web interface is in progress.** Today you can index documents and
+talk to them over the API or from the command line. See [Roadmap](#roadmap).
 
 ---
 
@@ -65,6 +65,54 @@ python scripts/ingest.py --reset       # drop the index
 python scripts/search.py "query" --full --top-k 10
 ```
 
+### Talking to your documents
+
+Generation runs locally by default, so there is nothing to sign up for. Install
+[Ollama](https://ollama.com), then pull a model:
+
+```bash
+ollama pull llama3.2:3b
+```
+
+Start the server from `backend/`:
+
+```bash
+uvicorn app.main:app --reload
+```
+
+It serves on `http://127.0.0.1:8000`, with interactive API docs at `/docs`.
+Ask a question and watch the answer stream back:
+
+```bash
+curl -N -X POST http://127.0.0.1:8000/api/chat/stream \
+  -H 'Content-Type: application/json' \
+  -d '{"message": "what did I write about caching?"}'
+```
+
+The response is a Server-Sent Event stream. A `sources` event arrives first,
+carrying the retrieved passages, then one `token` event per fragment of the
+answer, then `done`. Passing the `conversation_id` from the `start` event back
+on your next request continues the same thread, with history and all.
+
+### Using Claude instead
+
+A 3B model running on a laptop writes noticeably worse answers than a frontier
+model, and is less reliable about citation format. To switch, put an Anthropic
+key in `.env`:
+
+```bash
+cp .env.example .env
+```
+
+```
+LLM_BACKEND=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Roughly a cent per question at current Sonnet pricing. Nothing else changes —
+both backends implement the same two-method protocol, so the agent cannot tell
+them apart.
+
 ### Running without the model download
 
 `sentence-transformers` pulls in PyTorch, around 1 GB. To skip it while trying
@@ -86,7 +134,9 @@ the API key, which is only needed once the chat layer lands.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | — | Required for answer generation |
+| `LLM_BACKEND` | `ollama` | `ollama` runs locally and free; `anthropic` calls the API |
+| `OLLAMA_MODEL` | `llama3.2:3b` | Local model used for answers |
+| `ANTHROPIC_API_KEY` | — | Only needed when `LLM_BACKEND=anthropic` |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Model that writes answers |
 | `EMBEDDING_BACKEND` | `sentence-transformers` | Or `hash` to skip the download |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Runs locally, no API cost |
@@ -97,7 +147,8 @@ the API key, which is only needed once the chat layer lands.
 | `HISTORY_WINDOW` | `12` | Messages replayed as conversation history |
 | `DATA_DIR` | `./data` | Where the index and conversations live |
 
-`.env` is gitignored. `.env.example` is the template.
+`.env` is gitignored. `.env.example` is the template, and every value in it has
+a working default — you only need a `.env` at all if you want to change something.
 
 ---
 
@@ -124,6 +175,11 @@ question ──▶ embeddings ────────────────�
 | `app/vectorstore.py` | ChromaDB wrapper, persisted to disk |
 | `app/ingest.py` | load → chunk → embed → upsert, with dedup |
 | `app/memory.py` | Conversation history in SQLite |
+| `app/llm.py` | Ollama and Anthropic backends, behind one protocol |
+| `app/prompts.py` | The three system prompts a turn can use |
+| `app/rag.py` | The agent loop: rewrite, retrieve, stream, persist |
+| `app/main.py` | FastAPI app, chat served as Server-Sent Events |
+| `app/deps.py` | Wiring, overridable in tests |
 | `scripts/ingest.py` | Indexing CLI |
 | `scripts/search.py` | Retrieval-only CLI, for checking relevance |
 
@@ -171,12 +227,15 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-27 tests, around two seconds, no API key and no model download required.
+57 tests, around five seconds, no API key and no model download required. The
+embedding model and Claude are both replaced by fakes, which is what the
+`Embedder` and `LanguageModel` protocols exist for.
 
 They cover the claims the project rests on: no chunk ever exceeds its size
 budget, no content is lost in chunking, re-ingesting a file adds nothing,
-unrelated queries return no passages, and conversation history survives a
-restart in the right order.
+unrelated queries return no passages, conversation history survives a restart in
+the right order, citations arrive before the first token of the answer, and a
+failed query rewrite degrades retrieval instead of breaking the turn.
 
 Linting and formatting:
 
@@ -197,8 +256,8 @@ CI runs all of this on every push.
 - [x] ChromaDB vector store with content-hash dedup
 - [x] Ingestion and search CLIs
 - [x] SQLite conversation memory
-- [ ] Agent loop — follow-up rewriting, citation prompting, streaming
-- [ ] HTTP API
+- [x] Agent loop — follow-up rewriting, citation prompting, streaming
+- [x] HTTP API with Server-Sent Events
 - [ ] Web chat interface
 
 The piece that ties memory to retrieval is follow-up rewriting. "What about the
