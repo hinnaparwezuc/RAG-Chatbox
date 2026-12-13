@@ -18,6 +18,17 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # --- Generation ---
+    # "ollama" runs a model on this machine: free, offline, no account.
+    # "anthropic" calls the Claude API and needs a key.
+    llm_backend: str = Field(default="ollama", alias="LLM_BACKEND")
+
+    # --- Ollama ---
+    ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
+    ollama_model: str = Field(default="llama3.2:3b", alias="OLLAMA_MODEL")
+    ollama_small_model: str = Field(default="llama3.2:3b", alias="OLLAMA_SMALL_MODEL")
+    ollama_timeout: float = Field(default=180.0, alias="OLLAMA_TIMEOUT")
+
     # --- Anthropic ---
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
     anthropic_model: str = Field(default="claude-sonnet-5-5", alias="ANTHROPIC_MODEL")
@@ -48,6 +59,14 @@ class Settings(BaseSettings):
     cors_origins: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173", alias="CORS_ORIGINS"
     )
+
+    @field_validator("llm_backend")
+    @classmethod
+    def _check_llm_backend(cls, value: str) -> str:
+        allowed = {"ollama", "anthropic"}
+        if value not in allowed:
+            raise ValueError(f"LLM_BACKEND must be one of {sorted(allowed)}")
+        return value
 
     @field_validator("embedding_backend")
     @classmethod
