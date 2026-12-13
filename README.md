@@ -1,16 +1,5 @@
 # RAG-Chatbox
 
-Chat with your own documents. Every answer cites the passage it came from.
-
-![The app](docs/screenshot.png)
-
-Drop in your notes, PDFs or saved web pages. The app splits them into passages,
-indexes them, and answers questions using only what it finds — with a clickable
-citation on every claim. If nothing matches, it says so instead of guessing.
-
-Runs entirely on your machine. No API key, no account, no cost.
-
----
 
 ## Setup
 
