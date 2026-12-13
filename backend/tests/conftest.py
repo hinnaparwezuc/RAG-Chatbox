@@ -3,14 +3,16 @@
 Every fixture is built against a temporary directory, so tests never touch the
 real index in ``data/`` and each test starts from an empty store.
 
-The hash embedding backend is used throughout: it needs no model download, which
-keeps the suite fast enough to run on every save and lets CI work without
-installing torch.
+Two things are faked. The hash embedding backend needs no model download, which
+keeps the suite fast and lets CI run without installing torch. ``FakeModel``
+stands in for Claude, so the whole agent loop is tested with no API key, no
+network, and deterministic output.
 """
 
 from __future__ import annotations
 
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -21,7 +23,42 @@ from app.config import Settings  # noqa: E402
 from app.embeddings import HashingEmbedder  # noqa: E402
 from app.ingest import IngestionService  # noqa: E402
 from app.memory import ConversationMemory  # noqa: E402
+from app.rag import RagAgent  # noqa: E402
 from app.vectorstore import VectorStore  # noqa: E402
+
+
+class FakeModel:
+    """Records what it was asked, and replays canned responses.
+
+    Distinguishes the rewrite call from the title call by inspecting the system
+    prompt, which is how the real agent distinguishes them too.
+    """
+
+    def __init__(self, reply: str = "Grounded answer [1].") -> None:
+        self.reply = reply
+        self.completions: list[dict] = []
+        self.stream_calls: list[dict] = []
+        self.rewrite_reply = "rewritten standalone query"
+
+    async def complete(
+        self,
+        *,
+        system: str,
+        messages: list[dict],
+        max_tokens: int = 512,
+        small: bool = False,
+    ) -> str:
+        self.completions.append({"system": system, "messages": messages, "small": small})
+        if "standalone search query" in system:
+            return self.rewrite_reply
+        return "Fake Title Here"
+
+    async def stream(
+        self, *, system: str, messages: list[dict], max_tokens: int = 1600
+    ) -> AsyncIterator[str]:
+        self.stream_calls.append({"system": system, "messages": messages})
+        for word in self.reply.split(" "):
+            yield word + " "
 
 
 @pytest.fixture
@@ -57,3 +94,13 @@ def ingestion(store, embedder, settings) -> IngestionService:
 @pytest.fixture
 def memory(settings: Settings) -> ConversationMemory:
     return ConversationMemory(settings.sqlite_path)
+
+
+@pytest.fixture
+def model() -> FakeModel:
+    return FakeModel()
+
+
+@pytest.fixture
+def agent(store, embedder, memory, model, settings) -> RagAgent:
+    return RagAgent(store, embedder, memory, model, settings)
